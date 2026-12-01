@@ -15,5 +15,5 @@ image = { version = "0.25.10", default-features = false, features = [
     "bmp",
 ] }
 serde = { version = "1", features = ["derive"] }
-soukoban = { git = "https://github.com/ShenMian/soukoban", rev = "14e4c597b0f570e0f56b853722de657408d765fa" }
+soukoban = { git = "https://github.com/ShenMian/soukoban", rev = "3f6fa021ed0c33164cc51404dc182aa31dd75514" }
 thiserror = "2"
