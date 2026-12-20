@@ -833,9 +833,9 @@ impl App {
     }
 
     pub fn set_color_image(&mut self, ctx: &egui::Context, image: &egui::ColorImage) {
-        let [width, height] = image.size;
+        let [width, height] = image.resolution();
         let mut rgba = Vec::with_capacity(width * height * 4);
-        for pixel in &image.pixels {
+        for pixel in image.pixels() {
             rgba.extend_from_slice(&pixel.to_srgba_unmultiplied());
         }
         match image::RgbaImage::from_raw(width as u32, height as u32, rgba) {
@@ -2094,7 +2094,7 @@ mod tests {
         let (pasted, requested) = take_paste_events(&ctx);
 
         assert!(requested);
-        assert_eq!(pasted.expect("image event").size, [2, 3]);
+        assert_eq!(pasted.expect("image event").resolution(), [2, 3]);
         assert!(ctx.input(|input| input.events.is_empty()));
     }
 
