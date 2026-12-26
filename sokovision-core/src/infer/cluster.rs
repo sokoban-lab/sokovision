@@ -2,28 +2,41 @@
 
 use std::collections::VecDeque;
 
-use crate::geometry;
+#[allow(unused_imports)]
+use creusot_std::logic::{Int, Seq};
+#[allow(unused_imports)]
+use creusot_std::prelude::{View, ensures, invariant, logic, pearlite, proof_assert, requires};
 
+#[cfg(not(creusot))]
 use super::color_distance;
+#[cfg(not(creusot))]
 use super::feature::Feature;
+#[cfg(not(creusot))]
 use super::mean_distance;
+#[cfg(not(creusot))]
 use super::set::DisjointSet;
 
 /// Tiles closer than this in mean colour are compared pixel by pixel at all.
+#[cfg(not(creusot))]
 const MEAN_PREFILTER: f32 = 0.30;
 /// Mean per-pixel difference below which two tiles are the same appearance.
 pub(super) const CLUSTER_DISTANCE: f32 = 0.045;
 /// A floor cluster splits when its centre peaks are this far apart...
+#[cfg(not(creusot))]
 const PEAK_SPREAD: f32 = 0.12;
 /// ...and the flatter half starts at most this flat...
+#[cfg(not(creusot))]
 const PEAK_LOW: f32 = 0.08;
 /// ...and the busier half reaches at least this high...
+#[cfg(not(creusot))]
 const PEAK_HIGH: f32 = 0.16;
 /// ...with an empty valley at least this wide between the two modes, so a
 /// smooth texture gradient is never cut in half.
+#[cfg(not(creusot))]
 const PEAK_VALLEY: f32 = 0.07;
 
 /// One cell, ready for clustering.
+#[cfg(not(creusot))]
 pub(crate) struct Sample {
     pub row: usize,
     pub column: usize,
@@ -47,6 +60,7 @@ pub(crate) struct Cluster {
     pub enclosure: f32,
 }
 
+#[cfg(not(creusot))]
 impl Cluster {
     pub fn len(&self) -> usize {
         self.cells.len()
@@ -57,6 +71,7 @@ impl Cluster {
     }
 }
 
+#[cfg(not(creusot))]
 pub(crate) fn cluster(
     samples: &[Sample],
     valid: &[Vec<bool>],
@@ -86,6 +101,7 @@ pub(crate) fn cluster(
 
 /// Groups are ordered by size, largest first, so appearance 0 is the floor of
 /// most skins.
+#[cfg(not(creusot))]
 fn build_clusters(
     mut groups: Vec<Vec<usize>>,
     samples: &[Sample],
@@ -151,6 +167,7 @@ fn build_clusters(
         .collect()
 }
 
+#[cfg(not(creusot))]
 fn position(index: usize, samples: &[Sample]) -> (usize, usize) {
     (samples[index].row, samples[index].column)
 }
@@ -160,6 +177,7 @@ fn position(index: usize, samples: &[Sample]) -> (usize, usize) {
 /// floor, whereas JPEG subsampling can spread the marked mode itself; cutting
 /// at the widest gap keeps dim goal dots out of the floor half without
 /// splitting a continuous texture gradient.
+#[cfg(not(creusot))]
 fn split_by_peak(group: &[usize], samples: &[Sample]) -> Vec<Vec<usize>> {
     if group.len() < 2 {
         return vec![group.to_vec()];
@@ -198,8 +216,147 @@ fn split_by_peak(group: &[usize], samples: &[Sample]) -> Vec<Vec<usize>> {
     vec![plain, marked]
 }
 
+/// Whether three grids have matching row and column dimensions.
+#[logic(open)]
+pub fn same_shape(left: Seq<Vec<bool>>, middle: Seq<Vec<bool>>, right: Seq<Vec<bool>>) -> bool {
+    pearlite! {
+        left.len() == middle.len()
+        && left.len() == right.len()
+        && (forall<r> 0 <= r && r < left.len()
+            ==> middle[r]@.len() == left[r]@.len()
+                && right[r]@.len() == left[r]@.len())
+    }
+}
+
+#[requires(rows@ > 0 && columns@ > 0)]
+#[requires(valid@.len() == rows@)]
+#[requires(forall<r> 0 <= r && r < rows@ ==> valid@[r]@.len() == columns@)]
+#[requires(forall<i> 0 <= i && i < cells@.len()
+    ==> cells@[i].0@ < rows@ && cells@[i].1@ < columns@)]
+#[ensures(result@ <= if valid_total@ >= cells@.len() {
+    valid_total@ - cells@.len()
+} else {
+    0
+})]
+#[ensures(cells@.len() >= valid_total@ ==> result@ == 0)]
+pub(super) fn enclosure_count(
+    cells: &[(usize, usize)],
+    valid: &[Vec<bool>],
+    rows: usize,
+    columns: usize,
+    valid_total: usize,
+) -> usize {
+    let interior = valid_total.saturating_sub(cells.len());
+    if interior == 0 {
+        return 0;
+    }
+    let mut blocked = vec![vec![false; columns]; rows];
+    proof_assert!(blocked@.len() == rows@);
+    proof_assert!(forall<r> 0 <= r && r < rows@ ==> blocked@[r]@.len() == columns@);
+    let mut cell_index = 0usize;
+    #[invariant(cell_index@ <= cells@.len())]
+    #[invariant(blocked@.len() == rows@)]
+    #[invariant(forall<r> 0 <= r && r < rows@ ==> blocked@[r]@.len() == columns@)]
+    while cell_index < cells.len() {
+        let (row, column) = cells[cell_index];
+        blocked[row][column] = true;
+        cell_index += 1;
+    }
+
+    let mut reached = vec![vec![false; columns]; rows];
+    proof_assert!(reached@.len() == rows@);
+    proof_assert!(forall<r> 0 <= r && r < rows@ ==> reached@[r]@.len() == columns@);
+    let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
+    proof_assert!(same_shape(valid@, reached@, blocked@));
+    proof_assert!(forall<k> 0 <= k && k < queue@.len()
+        ==> queue@[k].0@ < rows@ && queue@[k].1@ < columns@);
+    let mut row_index = 0usize;
+    #[invariant(row_index@ <= rows@)]
+    #[invariant(same_shape(valid@, reached@, blocked@))]
+    #[invariant(forall<k> 0 <= k && k < queue@.len()
+        ==> queue@[k].0@ < rows@ && queue@[k].1@ < columns@)]
+    while row_index < rows {
+        reach(&mut queue, &mut reached, valid, &blocked, row_index, 0);
+        reach(
+            &mut queue,
+            &mut reached,
+            valid,
+            &blocked,
+            row_index,
+            columns - 1,
+        );
+        row_index += 1;
+    }
+    let mut column_index = 0usize;
+    #[invariant(column_index@ <= columns@)]
+    #[invariant(same_shape(valid@, reached@, blocked@))]
+    #[invariant(forall<k> 0 <= k && k < queue@.len()
+        ==> queue@[k].0@ < rows@ && queue@[k].1@ < columns@)]
+    while column_index < columns {
+        reach(&mut queue, &mut reached, valid, &blocked, 0, column_index);
+        reach(
+            &mut queue,
+            &mut reached,
+            valid,
+            &blocked,
+            rows - 1,
+            column_index,
+        );
+        column_index += 1;
+    }
+
+    let mut reachable = 0usize;
+    #[invariant(same_shape(valid@, reached@, blocked@))]
+    #[invariant(forall<k> 0 <= k && k < queue@.len()
+        ==> queue@[k].0@ < rows@ && queue@[k].1@ < columns@)]
+    while let Some((row, column)) = queue.pop_front() {
+        proof_assert!(row@ < rows@ && column@ < columns@);
+        reachable = reachable.saturating_add(1);
+        let mut next = [(0usize, 0usize); 4];
+        let mut count = 0usize;
+        if row > 0 {
+            next[count] = (row - 1, column);
+            count += 1;
+        }
+        if row + 1 < rows {
+            next[count] = (row + 1, column);
+            count += 1;
+        }
+        if column > 0 {
+            next[count] = (row, column - 1);
+            count += 1;
+        }
+        if column + 1 < columns {
+            next[count] = (row, column + 1);
+            count += 1;
+        }
+        let mut index = 0usize;
+        #[invariant(index@ <= count@)]
+        #[invariant(count@ <= 4)]
+        #[invariant(same_shape(valid@, reached@, blocked@))]
+        #[invariant(forall<k> 0 <= k && k < queue@.len()
+            ==> queue@[k].0@ < rows@ && queue@[k].1@ < columns@)]
+        while index < count {
+            let (next_row, next_column) = next[index];
+            reach(
+                &mut queue,
+                &mut reached,
+                valid,
+                &blocked,
+                next_row,
+                next_column,
+            );
+            index += 1;
+        }
+    }
+    proof_assert!(same_shape(valid@, reached@, blocked@));
+
+    interior.saturating_sub(reachable)
+}
+
 /// Share of the cells outside the cluster that the cluster cuts off from the
 /// board border. Walls enclose almost everything, floor encloses nothing.
+#[cfg(not(creusot))]
 pub(super) fn enclosure(
     cells: &[(usize, usize)],
     valid: &[Vec<bool>],
@@ -211,40 +368,26 @@ pub(super) fn enclosure(
     if interior == 0 {
         return 0.0;
     }
-    let mut blocked = vec![vec![false; columns]; rows];
-    for &(row, column) in cells {
-        blocked[row][column] = true;
-    }
-
-    let mut reached = vec![vec![false; columns]; rows];
-    let mut queue = VecDeque::new();
-    let border = (0..rows)
-        .flat_map(|row| [(row, 0), (row, columns - 1)])
-        .chain((0..columns).flat_map(|column| [(0, column), (rows - 1, column)]));
-    for (row, column) in border {
-        reach(&mut queue, &mut reached, valid, &blocked, row, column);
-    }
-
-    let mut reachable = 0usize;
-    while let Some((row, column)) = queue.pop_front() {
-        reachable += 1;
-        for (next_row, next_column) in geometry::neighbours(row, column, rows, columns) {
-            reach(
-                &mut queue,
-                &mut reached,
-                valid,
-                &blocked,
-                next_row,
-                next_column,
-            );
-        }
-    }
-
-    (interior - reachable) as f32 / interior as f32
+    enclosure_count(cells, valid, rows, columns, valid_total) as f32 / interior as f32
 }
 
 /// Marks a cell as reachable from the border and queues it, unless it is a wall,
 /// already seen or outside the board.
+#[requires(same_shape(valid@, reached@, blocked@))]
+#[requires(row@ < valid@.len() && column@ < valid@[row@]@.len())]
+#[ensures(same_shape(valid@, (^reached)@, blocked@))]
+#[ensures((^queue)@ == if valid@[row@]@[column@]
+    && !blocked@[row@]@[column@]
+    && !reached@[row@]@[column@]
+{
+    queue@.snoc((row, column))
+} else {
+    queue@
+})]
+#[ensures(valid@[row@]@[column@]
+    && !blocked@[row@]@[column@]
+    && !reached@[row@]@[column@]
+    ==> (^reached)@[row@]@[column@])]
 fn reach(
     queue: &mut VecDeque<(usize, usize)>,
     reached: &mut [Vec<bool>],

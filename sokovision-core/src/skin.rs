@@ -5,6 +5,7 @@
 //! remembered tile, the symbol that tile turned out to be is used as a strong
 //! hint, so a skin only has to be worked out once.
 
+#[allow(unused_imports)]
 use serde::{Deserialize, Serialize};
 
 use crate::Cell;
@@ -25,26 +26,29 @@ const MIN_MATCHED: usize = 2;
 const MIN_OVERLAP: usize = 3;
 
 /// One remembered tile: its coarse image and the symbol it turned out to be.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct SkinTile {
     pub cell: Cell,
     /// Coarse RGB blocks, row-major: 4×4×3 values.
     pub color: Vec<f32>,
     /// Localised centre peak deviation, so a tiny goal dot is not confused
     /// with plain floor whose 4×4 average is nearly identical.
-    #[serde(default)]
+    #[cfg_attr(not(creusot), serde(default))]
     pub peak: Option<f32>,
 }
 
 /// A named group of tiles: one game's skin.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct Skin {
     pub name: String,
     pub tiles: Vec<SkinTile>,
 }
 
 /// How well a remembered skin explained a board.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct SkinMatch {
     pub name: String,
     /// Appearance groups that matched a remembered tile.
@@ -54,7 +58,8 @@ pub struct SkinMatch {
 }
 
 /// Every remembered skin, in the order it was learned.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct SkinLibrary {
     pub skins: Vec<Skin>,
 }
@@ -80,7 +85,7 @@ impl Skin {
         for tile in incoming.tiles {
             match self.nearest(&tile.color, tile.peak) {
                 Some((index, _)) => {
-                    if self.tiles[index] != tile {
+                    if !tile_same(&self.tiles[index], &tile) {
                         self.tiles[index] = tile;
                         changed = true;
                     }
@@ -209,6 +214,16 @@ fn tile_distance(color: &[f32], peak: Option<f32>, prototype: &SkinTile) -> Opti
 
 /// Maps a centre peak into [0, 1] across the flat-to-marked transition so both
 /// bright and dimmed markers saturate near 1 while plain floor stays at 0.
+fn tile_same(left: &SkinTile, right: &SkinTile) -> bool {
+    left.cell == right.cell
+        && left.color == right.color
+        && match (left.peak, right.peak) {
+            (Some(left), Some(right)) => left == right,
+            (None, None) => true,
+            _ => false,
+        }
+}
+
 fn markedness(peak: f32) -> f32 {
     ((peak - 0.06) / 0.14).clamp(0.0, 1.0)
 }

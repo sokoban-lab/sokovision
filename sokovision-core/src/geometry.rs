@@ -1,9 +1,19 @@
+#[allow(unused_imports)]
+use creusot_std::logic::Int;
+#[allow(unused_imports)]
+use creusot_std::prelude::{View, ensures, invariant, logic, pearlite, requires};
+#[cfg(creusot)]
+use creusot_std::std::cmp::PartialEq;
+#[allow(unused_imports)]
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, MAX_BOARD_AXIS, Result};
+#[cfg(not(creusot))]
+use crate::MAX_BOARD_AXIS;
+use crate::{Error, Result};
 
 /// An axis-aligned rectangle in image pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, creusot_std::model::DeepModel)]
+#[cfg_attr(not(creusot), derive(Serialize, Deserialize))]
 pub struct PixelRect {
     pub x: u32,
     pub y: u32,
@@ -12,6 +22,10 @@ pub struct PixelRect {
 }
 
 impl PixelRect {
+    #[ensures(result.x == x)]
+    #[ensures(result.y == y)]
+    #[ensures(result.width == width)]
+    #[ensures(result.height == height)]
     pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
         Self {
             x,
@@ -22,21 +36,46 @@ impl PixelRect {
     }
 
     /// Smallest x coordinate past the right edge.
+    #[ensures(result@ == if self.x@ + self.width@ <= u32::MAX@ {
+        self.x@ + self.width@
+    } else {
+        u32::MAX@
+    })]
     pub const fn right(self) -> u32 {
         self.x.saturating_add(self.width)
     }
 
     /// Smallest y coordinate past the bottom edge.
+    #[ensures(result@ == if self.y@ + self.height@ <= u32::MAX@ {
+        self.y@ + self.height@
+    } else {
+        u32::MAX@
+    })]
     pub const fn bottom(self) -> u32 {
         self.y.saturating_add(self.height)
     }
 
+    #[ensures(result == (self.width@ == 0 || self.height@ == 0))]
     pub const fn is_empty(self) -> bool {
         self.width == 0 || self.height == 0
     }
 
     /// Shrinks the rectangle by `margin` pixels on every side, if anything is
     /// left over.
+    #[requires(self.x@ + inset_margin(self, margin) <= u32::MAX@)]
+    #[requires(self.y@ + inset_margin(self, margin) <= u32::MAX@)]
+    #[ensures(match result {
+        Some(rect) => {
+            rect.x@ == self.x@ + inset_margin(self, margin)
+            && rect.y@ == self.y@ + inset_margin(self, margin)
+            && rect.width@ == self.width@ - 2 * inset_margin(self, margin)
+            && rect.height@ == self.height@ - 2 * inset_margin(self, margin)
+            && rect.width@ > 0
+            && rect.height@ > 0
+        }
+        None => self.width@ == 2 * inset_margin(self, margin)
+            || self.height@ == 2 * inset_margin(self, margin),
+    })]
     pub fn inset(self, margin: u32) -> Option<Self> {
         let margin = margin.min(self.width / 2).min(self.height / 2);
         let rect = Self::new(
@@ -45,9 +84,38 @@ impl PixelRect {
             self.width - margin * 2,
             self.height - margin * 2,
         );
-        (!rect.is_empty()).then_some(rect)
+        if rect.is_empty() { None } else { Some(rect) }
     }
 
+    #[ensures(match result {
+        Ok(rect) => {
+            rect == self
+            && self.width@ > 0
+            && self.height@ > 0
+            && (if self.x@ + self.width@ <= u32::MAX@ {
+                self.x@ + self.width@
+            } else {
+                u32::MAX@
+            }) <= image_width@
+            && (if self.y@ + self.height@ <= u32::MAX@ {
+                self.y@ + self.height@
+            } else {
+                u32::MAX@
+            }) <= image_height@
+        }
+        Err(_) => self.width@ == 0
+            || self.height@ == 0
+            || (if self.x@ + self.width@ <= u32::MAX@ {
+                self.x@ + self.width@
+            } else {
+                u32::MAX@
+            }) > image_width@
+            || (if self.y@ + self.height@ <= u32::MAX@ {
+                self.y@ + self.height@
+            } else {
+                u32::MAX@
+            }) > image_height@,
+    })]
     pub(crate) fn validate_inside(self, image_width: u32, image_height: u32) -> Result<Self> {
         if self.is_empty() || self.right() > image_width || self.bottom() > image_height {
             return Err(Error::InvalidRegion(self));
@@ -57,7 +125,8 @@ impl PixelRect {
 }
 
 /// The board grid: where cells start, how large they are and how many there are.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct Grid {
     pub origin_x: f32,
     pub origin_y: f32,
@@ -68,6 +137,25 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// Field-wise equality, matching the derived `PartialEq` used outside
+    /// Creusot builds. Floating-point grids cannot implement `DeepModel`, so
+    /// this keeps internal equality available without inventing a logical model
+    /// for `f32`.
+    pub(crate) fn same(self, other: Self) -> bool {
+        self.origin_x == other.origin_x
+            && self.origin_y == other.origin_y
+            && self.cell_width == other.cell_width
+            && self.cell_height == other.cell_height
+            && self.rows == other.rows
+            && self.columns == other.columns
+    }
+
+    #[ensures(result.origin_x == origin_x)]
+    #[ensures(result.origin_y == origin_y)]
+    #[ensures(result.cell_width == cell_width)]
+    #[ensures(result.cell_height == cell_height)]
+    #[ensures(result.rows == rows)]
+    #[ensures(result.columns == columns)]
     pub const fn new(
         origin_x: f32,
         origin_y: f32,
@@ -86,10 +174,12 @@ impl Grid {
         }
     }
 
+    #[cfg(not(creusot))]
     pub fn width(self) -> f32 {
         self.cell_width * self.columns as f32
     }
 
+    #[cfg(not(creusot))]
     pub fn height(self) -> f32 {
         self.cell_height * self.rows as f32
     }
@@ -97,6 +187,7 @@ impl Grid {
     /// Re-derives the cell pitch from new row and column counts while keeping
     /// the covered rectangle unchanged, so adjusting the resolution does not
     /// move the board outline.
+    #[cfg(not(creusot))]
     pub fn with_counts(self, rows: u32, columns: u32) -> Self {
         let rows = rows.max(1);
         let columns = columns.max(1);
@@ -112,6 +203,7 @@ impl Grid {
 
     /// Distinct resolutions one step (`-1..=1` rows and columns) away from
     /// `self` within `1..=MAX_BOARD_AXIS`, preserving the covered outline.
+    #[cfg(not(creusot))]
     pub fn neighbour_grids(self) -> Vec<Self> {
         let mut grids = Vec::with_capacity(8);
         for row_delta in [-1i32, 0, 1] {
@@ -138,6 +230,7 @@ impl Grid {
     }
 
     /// Pixel rectangle covered by one cell, rounded to whole pixels.
+    #[cfg(not(creusot))]
     pub fn cell_rect(self, row: usize, column: usize) -> Option<PixelRect> {
         if row >= self.rows as usize || column >= self.columns as usize {
             return None;
@@ -164,6 +257,7 @@ impl Grid {
     /// columns that would fall past the right or bottom edge, without letting
     /// IEEE-754 `f32` rounding at the image border drop a row/column or shift
     /// the origin.
+    #[cfg(not(creusot))]
     pub fn clamp_to_image(mut self, image_width: u32, image_height: u32) -> Option<Self> {
         if image_width == 0 || image_height == 0 {
             return None;
@@ -210,6 +304,7 @@ impl Grid {
         Some(self)
     }
 
+    #[cfg(not(creusot))]
     pub fn validate(self, image_width: u32, image_height: u32) -> Result<Self> {
         self.validate_shape()?;
         if self.origin_x < 0.0 || self.origin_y < 0.0 {
@@ -229,6 +324,7 @@ impl Grid {
 
     /// Checks everything that does not depend on the image size or on the
     /// position of the grid.
+    #[cfg(not(creusot))]
     fn validate_shape(self) -> Result<Self> {
         if self.rows == 0 || self.columns == 0 {
             return Err(Error::InvalidGrid(
@@ -251,16 +347,35 @@ impl Grid {
     }
 }
 
+/// Margin after clamping it to half of the rectangle's width and height.
+#[logic(open, inline)]
+fn inset_margin(rect: PixelRect, margin: u32) -> Int {
+    pearlite! {
+        let half_width = rect.width@ / 2;
+        let half_height = rect.height@ / 2;
+        if margin@ < half_width && margin@ < half_height {
+            margin@
+        } else if half_width < half_height {
+            half_width
+        } else {
+            half_height
+        }
+    }
+}
+
 /// Sub-pixel tolerance absorbed at the right and bottom image borders so float
 /// division rounding `(span / count) * count > span` never truncates a cell.
+#[cfg(not(creusot))]
 const BOUNDARY_EPSILON: f32 = 1e-2;
 
 /// How many whole cells of `pitch` fit into `extent`, but never zero.
+#[cfg(not(creusot))]
 fn fit_count(extent: f32, pitch: f32) -> u32 {
     (((extent + BOUNDARY_EPSILON) / pitch).floor() as u32).max(1)
 }
 
 /// The up, down, left and right neighbours of a cell that stay on the board.
+#[cfg(not(creusot))]
 pub(crate) fn neighbours(
     row: usize,
     column: usize,

@@ -14,21 +14,31 @@
 //! ```
 
 mod board;
+#[cfg(not(creusot))]
 mod detect;
 mod error;
 mod geometry;
 mod infer;
+#[cfg(not(creusot))]
 mod recognize;
+#[cfg(not(creusot))]
 mod search;
+#[cfg(not(creusot))]
 mod skin;
+mod specs;
+#[cfg(not(creusot))]
 mod validate;
 
 pub use board::{Board, Cell};
 pub use error::{Error, Result};
 pub use geometry::{Grid, PixelRect};
+#[cfg(not(creusot))]
 pub use recognize::{CellScore, RecognitionResult, RecognizeOptions, RecognizedCell, recognize};
+#[cfg(not(creusot))]
 pub use search::refine_grid;
+#[cfg(not(creusot))]
 pub use skin::{Skin, SkinLibrary, SkinMatch, SkinTile};
+#[cfg(not(creusot))]
 pub use validate::validate_board;
 
 pub use image;

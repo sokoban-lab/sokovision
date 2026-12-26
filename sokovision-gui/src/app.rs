@@ -90,7 +90,11 @@ impl Derived {
             xsb: export.to_xsb().map_err(|error| error.to_string()),
             problems: Ok(problems),
             preview: export.to_xsb_lossy(),
-            confidence: has_cells.then(|| result.quality()),
+            confidence: if has_cells {
+                Some(result.quality())
+            } else {
+                None
+            },
         }
     }
 }
@@ -422,7 +426,11 @@ impl App {
             region,
             grid,
             grid_only: false,
-            skins: (!self.skins.skins.is_empty()).then(|| self.skins.clone()),
+            skins: if self.skins.skins.is_empty() {
+                None
+            } else {
+                Some(self.skins.clone())
+            },
         };
         match recognize(&image.rgba, &options) {
             Ok(result) => {

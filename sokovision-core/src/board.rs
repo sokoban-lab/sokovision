@@ -1,12 +1,22 @@
+#[cfg(not(creusot))]
 use std::fmt;
 
+#[allow(unused_imports)]
+use creusot_std::logic::{Int, Seq};
+use creusot_std::model::DeepModel;
+#[allow(unused_imports)]
+use creusot_std::prelude::{View, ensures, invariant, logic, pearlite, requires};
+#[cfg(creusot)]
+use creusot_std::std::cmp::{Eq, PartialEq};
+#[allow(unused_imports)]
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
 /// One cell of a Sokoban board.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, PartialEq, Eq, DeepModel)]
+#[cfg_attr(not(creusot), derive(Debug, Hash, Serialize, Deserialize))]
+#[cfg_attr(not(creusot), serde(rename_all = "snake_case"))]
 pub enum Cell {
     /// Floor, or the blank area outside the level.
     Empty,
@@ -22,6 +32,17 @@ pub enum Cell {
 
 impl Cell {
     /// The standard XSB character, or `None` for [`Cell::Unknown`].
+    #[ensures(match (self, result) {
+        (Self::Empty, Some(c)) => c == '-',
+        (Self::Wall, Some(c)) => c == '#',
+        (Self::Goal, Some(c)) => c == '.',
+        (Self::Box, Some(c)) => c == '$',
+        (Self::BoxOnGoal, Some(c)) => c == '*',
+        (Self::Player, Some(c)) => c == '@',
+        (Self::PlayerOnGoal, Some(c)) => c == '+',
+        (Self::Unknown, None) => true,
+        _ => false,
+    })]
     pub const fn symbol(self) -> Option<char> {
         match self {
             Self::Empty => Some('-'),
@@ -37,16 +58,42 @@ impl Cell {
 
     /// Reads an XSB character. Both `-` and the usual blanks map to
     /// [`Cell::Empty`].
+    #[ensures(
+        if symbol == '-' || symbol == '_' || symbol == ' ' {
+            result == Some(Self::Empty)
+        } else if symbol == '#' {
+            result == Some(Self::Wall)
+        } else if symbol == '.' {
+            result == Some(Self::Goal)
+        } else if symbol == '$' {
+            result == Some(Self::Box)
+        } else if symbol == '*' {
+            result == Some(Self::BoxOnGoal)
+        } else if symbol == '@' {
+            result == Some(Self::Player)
+        } else if symbol == '+' {
+            result == Some(Self::PlayerOnGoal)
+        } else {
+            result == None
+        }
+    )]
     pub const fn from_symbol(symbol: char) -> Option<Self> {
-        match symbol {
-            '-' | '_' | ' ' => Some(Self::Empty),
-            '#' => Some(Self::Wall),
-            '.' => Some(Self::Goal),
-            '$' => Some(Self::Box),
-            '*' => Some(Self::BoxOnGoal),
-            '@' => Some(Self::Player),
-            '+' => Some(Self::PlayerOnGoal),
-            _ => None,
+        if symbol == '-' || symbol == '_' || symbol == ' ' {
+            Some(Self::Empty)
+        } else if symbol == '#' {
+            Some(Self::Wall)
+        } else if symbol == '.' {
+            Some(Self::Goal)
+        } else if symbol == '$' {
+            Some(Self::Box)
+        } else if symbol == '*' {
+            Some(Self::BoxOnGoal)
+        } else if symbol == '@' {
+            Some(Self::Player)
+        } else if symbol == '+' {
+            Some(Self::PlayerOnGoal)
+        } else {
+            None
         }
     }
 
@@ -65,6 +112,7 @@ impl Cell {
     }
 }
 
+#[cfg(not(creusot))]
 impl fmt::Display for Cell {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut buffer = [0u8; 4];
@@ -72,27 +120,116 @@ impl fmt::Display for Cell {
     }
 }
 
+/// Width of a row-sequence, zero when there are no rows.
+#[logic(open, inline)]
+pub fn board_width(cells: Seq<Vec<Cell>>) -> Int {
+    pearlite! {
+        if cells.len() == 0 { 0 } else { cells[0]@.len() }
+    }
+}
+
+/// Whether `cell` is an unresolved cell.
+#[logic(open, inline)]
+pub fn is_unknown(cell: Cell) -> bool {
+    pearlite! {
+        match cell {
+            Cell::Unknown => true,
+            _ => false,
+        }
+    }
+}
+
+/// Whether `(r, c)` is an in-bounds unresolved cell.
+#[logic(open)]
+pub fn valid_unknown_at(cells: Seq<Vec<Cell>>, r: Int, c: Int) -> bool {
+    pearlite! {
+        0 <= r && r < cells.len()
+        && 0 <= c && c < cells[r]@.len()
+        && is_unknown(cells[r]@[c])
+    }
+}
+
+/// A list has the exact in-bounds unresolved positions, strictly sorted in
+/// row-major order.
+#[logic(open)]
+pub fn valid_unknown_list(cells: Seq<Vec<Cell>>, unknown: Seq<(usize, usize)>) -> bool {
+    pearlite! {
+        (forall<k> 0 <= k && k < unknown.len()
+            ==> valid_unknown_at(cells, unknown[k].0@, unknown[k].1@))
+        && (forall<k, l> 0 <= k && k < l && l < unknown.len()
+            ==> unknown[k].0@ < unknown[l].0@
+                || (unknown[k].0@ == unknown[l].0@ && unknown[k].1@ < unknown[l].1@))
+    }
+}
+
+/// [`valid_unknown_list`] restricted to cells before `(row_limit, column_limit)`,
+/// covering every unresolved cell in that prefix.
+#[logic(open)]
+pub fn unknown_prefix(
+    cells: Seq<Vec<Cell>>,
+    unknown: Seq<(usize, usize)>,
+    row_limit: Int,
+    column_limit: Int,
+) -> bool {
+    pearlite! {
+        valid_unknown_list(cells, unknown)
+        && (forall<k> 0 <= k && k < unknown.len()
+            ==> unknown[k].0@ < row_limit
+                || (unknown[k].0@ == row_limit && unknown[k].1@ < column_limit))
+        && (forall<r, c>
+            0 <= r && r < cells.len()
+            && 0 <= c && c < cells[r]@.len()
+            && (r < row_limit || (r == row_limit && c < column_limit))
+            && is_unknown(cells[r]@[c])
+            ==> exists<k> 0 <= k && k < unknown.len()
+                && unknown[k].0@ == r && unknown[k].1@ == c)
+    }
+}
+
 /// A rectangular board.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, DeepModel)]
+#[cfg_attr(not(creusot), derive(Debug, Serialize, Deserialize))]
 pub struct Board {
     pub cells: Vec<Vec<Cell>>,
 }
 
 impl Board {
     /// Wraps rows that are known to be rectangular.
+    #[ensures(match result {
+        Ok(board) => {
+            board.cells@.len() == cells@.len()
+            && board.cells@.len() > 0
+            && board.cells@[0]@.len() > 0
+            && (forall<i> 0 <= i && i < board.cells@.len()
+                ==> board.cells@[i]@.len() == board.cells@[0]@.len())
+            && (forall<i> 0 <= i && i < cells@.len()
+                ==> board.cells@[i]@ == cells@[i]@)
+        }
+        Err(_) => cells@.len() == 0
+            || cells@[0]@.len() == 0
+            || exists<i> 0 <= i && i < cells@.len()
+                && cells@[i]@.len() != cells@[0]@.len(),
+    })]
     pub fn new(cells: Vec<Vec<Cell>>) -> Result<Self> {
-        let width = cells.first().map_or(0, Vec::len);
+        let width = if cells.is_empty() { 0 } else { cells[0].len() };
         if width == 0 {
             return Err(Error::EmptyBoard);
         }
-        if cells.iter().any(|row| row.len() != width) {
-            return Err(Error::RaggedBoard);
+        let mut row = 0usize;
+        #[invariant(row@ <= cells@.len())]
+        #[invariant(forall<i> 0 <= i && i < row@ ==> cells@[i]@.len() == width@)]
+        while row < cells.len() {
+            if cells[row].len() != width {
+                return Err(Error::RaggedBoard);
+            }
+            row += 1;
         }
         Ok(Self { cells })
     }
 
     /// Parses an XSB level. Short rows are padded with floor, a leading byte
     /// order mark and blank lines around the level are ignored.
+    #[cfg(not(creusot))]
     pub fn from_xsb(source: &str) -> Result<Self> {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let blank = |line: &&str| line.trim().is_empty();
@@ -127,6 +264,23 @@ impl Board {
     }
 
     /// Exports the board as XSB, refusing unresolved cells.
+    #[ensures(match result {
+        Ok(_) => forall<r, c>
+            0 <= r && r < self.cells@.len()
+            && 0 <= c && c < self.cells@[r]@.len()
+            ==> !is_unknown(self.cells@[r]@[c]),
+        Err(Error::UnconfirmedCell { row, column }) => {
+            1 <= row@ && row@ <= self.cells@.len()
+            && 1 <= column@ && column@ <= self.cells@[row@ - 1]@.len()
+            && is_unknown(self.cells@[row@ - 1]@[column@ - 1])
+            && forall<r, c>
+                0 <= r && r < self.cells@.len()
+                && 0 <= c && c < self.cells@[r]@.len()
+                && (r < row@ - 1 || (r == row@ - 1 && c < column@ - 1))
+                ==> !is_unknown(self.cells@[r]@[c])
+        }
+        Err(_) => false,
+    })]
     pub fn to_xsb(&self) -> Result<String> {
         match self.unknown_cells().first() {
             Some(&(row, column)) => Err(Error::UnconfirmedCell {
@@ -138,47 +292,80 @@ impl Board {
     }
 
     /// Exports the board as XSB, writing `?` for unresolved cells.
+    #[ensures(true)]
     pub fn to_xsb_lossy(&self) -> String {
-        let mut output = String::with_capacity((self.width() + 1) * self.height());
-        for (index, row) in self.cells.iter().enumerate() {
-            if index > 0 {
+        let capacity = self.width().saturating_add(1).saturating_mul(self.height());
+        let mut output = String::with_capacity(capacity);
+        let mut row_index = 0usize;
+        #[invariant(row_index@ <= self.cells@.len())]
+        while row_index < self.cells.len() {
+            if row_index > 0 {
                 output.push('\n');
             }
-            output.extend(row.iter().map(|cell| cell.symbol().unwrap_or('?')));
+            let mut column = 0usize;
+            #[invariant(row_index@ < self.cells@.len())]
+            #[invariant(column@ <= self.cells@[row_index@]@.len())]
+            while column < self.cells[row_index].len() {
+                output.push(self.cells[row_index][column].symbol().unwrap_or('?'));
+                column += 1;
+            }
+            row_index += 1;
         }
         output
     }
 
+    #[ensures(result@ == board_width(self.cells@))]
     pub fn width(&self) -> usize {
         self.cells.first().map_or(0, Vec::len)
     }
 
+    #[ensures(result@ == self.cells@.len())]
     pub fn height(&self) -> usize {
         self.cells.len()
     }
 
+    #[ensures(result == (board_width(self.cells@) == 0))]
     pub fn is_empty(&self) -> bool {
         self.width() == 0
     }
 
+    #[ensures(match result {
+        Some(cell) =>
+            row@ < self.cells@.len()
+            && column@ < self.cells@[row@]@.len()
+            && self.cells@[row@]@[column@] == cell,
+        None => !(row@ < self.cells@.len() && column@ < self.cells@[row@]@.len()),
+    })]
     pub fn get(&self, row: usize, column: usize) -> Option<Cell> {
         self.cells.get(row)?.get(column).copied()
     }
 
     /// Positions of every unresolved cell, in row-major order.
+    #[ensures(valid_unknown_list(self.cells@, result@))]
+    #[ensures(unknown_prefix(self.cells@, result@, self.cells@.len(), 0))]
     pub fn unknown_cells(&self) -> Vec<(usize, usize)> {
         let mut unknown = Vec::new();
-        for (row, cells) in self.cells.iter().enumerate() {
-            for (column, cell) in cells.iter().enumerate() {
-                if *cell == Cell::Unknown {
+        let mut row = 0usize;
+        #[invariant(row@ <= self.cells@.len())]
+        #[invariant(unknown_prefix(self.cells@, unknown@, row@, 0))]
+        while row < self.cells.len() {
+            let mut column = 0usize;
+            #[invariant(row@ < self.cells@.len())]
+            #[invariant(column@ <= self.cells@[row@]@.len())]
+            #[invariant(unknown_prefix(self.cells@, unknown@, row@, column@))]
+            while column < self.cells[row].len() {
+                if self.cells[row][column] == Cell::Unknown {
                     unknown.push((row, column));
                 }
+                column += 1;
             }
+            row += 1;
         }
         unknown
     }
 
     /// Drops the floor rows and columns around the level.
+    #[cfg(not(creusot))]
     pub fn trimmed(&self) -> Self {
         let used = |cell: &Cell| *cell != Cell::Empty;
         let Some(first_row) = self.cells.iter().position(|row| row.iter().any(used)) else {

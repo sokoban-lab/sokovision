@@ -1,8 +1,11 @@
 //! Per-cell image features.
 
+#[cfg(not(creusot))]
 use image::imageops::{self, FilterType};
+#[cfg(not(creusot))]
 use image::{GenericImageView, RgbaImage};
 
+#[cfg(not(creusot))]
 use crate::PixelRect;
 
 /// Side length of the normalised tile image.
@@ -51,12 +54,14 @@ impl Feature {
         ))
     }
 
+    #[cfg(not(creusot))]
     pub(crate) fn extract_rect(image: &RgbaImage, rect: PixelRect) -> Option<Self> {
         let (inset_x, inset_y, width, height) = Self::usable_size(rect.width, rect.height)?;
         let cropped = imageops::crop_imm(image, rect.x + inset_x, rect.y + inset_y, width, height);
         Self::from_cropped(&*cropped)
     }
 
+    #[cfg(not(creusot))]
     fn from_cropped<I>(cropped: &I) -> Option<Self>
     where
         I: GenericImageView<Pixel = image::Rgba<u8>>,
@@ -151,6 +156,7 @@ impl Feature {
 }
 
 /// Mean colour of the border band.
+#[cfg(not(creusot))]
 fn border_mean(color: &[f32]) -> [f32; 3] {
     let mut sum = ColourSum::default();
     for y in 0..BORDER {
@@ -169,6 +175,7 @@ fn border_mean(color: &[f32]) -> [f32; 3] {
 }
 
 /// Mean colour of the centre window.
+#[cfg(not(creusot))]
 fn center_mean(color: &[f32]) -> [f32; 3] {
     let mut sum = ColourSum::default();
     for y in CENTER {
@@ -179,12 +186,14 @@ fn center_mean(color: &[f32]) -> [f32; 3] {
     sum.mean()
 }
 
+#[cfg(not(creusot))]
 #[derive(Default)]
 struct ColourSum {
     total: [f32; 3],
     count: f32,
 }
 
+#[cfg(not(creusot))]
 impl ColourSum {
     fn add(&mut self, color: &[f32], x: usize, y: usize) {
         let index = (y * SIZE + x) * 3;

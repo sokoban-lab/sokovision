@@ -90,7 +90,11 @@ fn best_phase(profile: &[f32], pitch: f32) -> Option<(f32, f32)> {
                 sum += local_peak(profile, position as u32);
                 count += 1;
             }
-            (count >= MIN_LINES).then(|| (phase, sum / count as f32))
+            if count >= MIN_LINES {
+                Some((phase, sum / count as f32))
+            } else {
+                None
+            }
         })
         .max_by(|left, right| left.1.total_cmp(&right.1))
 }
@@ -373,9 +377,11 @@ pub(super) fn reconcile_aspect(
         let fit_harmonic = |profile: &[f32], pitch: f32| {
             let mean = profile.iter().sum::<f32>() / profile.len() as f32;
             let (phase, score) = best_phase(profile, pitch)?;
-            (score > 0.0)
-                .then(|| fit_run(profile, pitch, phase, mean))
-                .flatten()
+            if score > 0.0 {
+                fit_run(profile, pitch, phase, mean)
+            } else {
+                None
+            }
         };
         let best = [2.0f32, 3.0]
             .into_iter()

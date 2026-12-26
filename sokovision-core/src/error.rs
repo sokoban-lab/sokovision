@@ -1,32 +1,36 @@
-use thiserror::Error;
-
 use crate::PixelRect;
 
 /// Everything that can go wrong while reading a board or a screenshot.
-#[derive(Debug, Error)]
+#[cfg_attr(not(creusot), derive(Debug, thiserror::Error))]
 pub enum Error {
-    #[error("empty board")]
+    #[cfg_attr(not(creusot), error("empty board"))]
     EmptyBoard,
 
-    #[error("board rows have different widths")]
+    #[cfg_attr(not(creusot), error("board rows have different widths"))]
     RaggedBoard,
 
-    #[error("unsupported XSB character {ch:?} at row {row}, column {column}")]
+    #[cfg_attr(
+        not(creusot),
+        error("unsupported XSB character {ch:?} at row {row}, column {column}")
+    )]
     UnsupportedXsbChar { ch: char, row: usize, column: usize },
 
-    #[error("cell at row {row}, column {column} is not confirmed")]
+    #[cfg_attr(
+        not(creusot),
+        error("cell at row {row}, column {column} is not confirmed")
+    )]
     UnconfirmedCell { row: usize, column: usize },
 
-    #[error("image is empty")]
+    #[cfg_attr(not(creusot), error("image is empty"))]
     EmptyImage,
 
-    #[error("region {0:?} is outside the image")]
+    #[cfg_attr(not(creusot), error("region {0:?} is outside the image"))]
     InvalidRegion(PixelRect),
 
-    #[error("could not detect a grid: {0}")]
+    #[cfg_attr(not(creusot), error("could not detect a grid: {0}"))]
     GridDetection(String),
 
-    #[error("invalid grid: {0}")]
+    #[cfg_attr(not(creusot), error("invalid grid: {0}"))]
     InvalidGrid(String),
 }
 

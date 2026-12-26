@@ -70,8 +70,16 @@ pub(super) fn game_canvas(image: &GrayImage, region: PixelRect) -> Option<PixelR
     }
 
     let height = bottom.saturating_sub(top);
-    (height >= MIN_PITCH as usize * 4)
-        .then(|| PixelRect::new(region.x, region.y + top as u32, region.width, height as u32))
+    if height >= MIN_PITCH as usize * 4 {
+        Some(PixelRect::new(
+            region.x,
+            region.y + top as u32,
+            region.width,
+            height as u32,
+        ))
+    } else {
+        None
+    }
 }
 
 /// Most common level in `region`.
@@ -363,14 +371,16 @@ pub(super) fn grow_to_content(image: &GrayImage, region: PixelRect, initial: Gri
     let row_rect = |index: i32| {
         let top = grid.origin_y + grid.cell_height * index as f32;
         let bottom = top + grid.cell_height;
-        inside_band(region.y as f32, region.bottom() as f32, top, bottom).then(|| {
-            PixelRect::new(
+        if inside_band(region.y as f32, region.bottom() as f32, top, bottom) {
+            Some(PixelRect::new(
                 left.round() as u32,
                 top.round() as u32,
                 (right - left).round() as u32,
                 (bottom - top).round() as u32,
-            )
-        })
+            ))
+        } else {
+            None
+        }
     };
     let (start, end) = grow_axis(image, background, 0, grid.rows as i32, row_rect);
     grid.origin_y += grid.cell_height * start as f32;
@@ -381,14 +391,16 @@ pub(super) fn grow_to_content(image: &GrayImage, region: PixelRect, initial: Gri
     let column_rect = |index: i32| {
         let left = grid.origin_x + grid.cell_width * index as f32;
         let right = left + grid.cell_width;
-        inside_band(region.x as f32, region.right() as f32, left, right).then(|| {
-            PixelRect::new(
+        if inside_band(region.x as f32, region.right() as f32, left, right) {
+            Some(PixelRect::new(
                 left.round() as u32,
                 top.round() as u32,
                 (right - left).round() as u32,
                 (bottom - top).round() as u32,
-            )
-        })
+            ))
+        } else {
+            None
+        }
     };
     let (start, end) = grow_axis(image, background, 0, grid.columns as i32, column_rect);
     grid.origin_x += grid.cell_width * start as f32;

@@ -564,8 +564,11 @@ impl App {
             None
         };
         let symbol_width = grid.cell_width * view.scale;
-        let glyphs = (cells && symbol_width >= SYMBOL_MIN_SIZE)
-            .then(|| SymbolGlyphs::new(painter, symbol_width * 0.42));
+        let glyphs = if cells && symbol_width >= SYMBOL_MIN_SIZE {
+            Some(SymbolGlyphs::new(painter, symbol_width * 0.42))
+        } else {
+            None
+        };
         draw_grid_lines(painter, grid, view);
 
         for row in 0..grid.rows {
@@ -594,7 +597,11 @@ impl App {
                     } else {
                         let uncertainty = (1.0 - recognized.confidence).clamp(0.0, 1.0);
                         let alpha = (uncertainty.powf(1.5) * 210.0) as u8;
-                        (alpha > 3).then(|| Color32::from_rgba_unmultiplied(232, 92, 58, alpha))
+                        if alpha > 3 {
+                            Some(Color32::from_rgba_unmultiplied(232, 92, 58, alpha))
+                        } else {
+                            None
+                        }
                     };
                     if let Some(tint) = tint {
                         painter.rect_filled(rect, 0.0, tint);

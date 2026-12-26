@@ -131,7 +131,11 @@ pub(crate) fn candidates_in(image: &RgbaImage, region: PixelRect) -> Result<Vec<
         && region.y == 0
         && region.width == image.width()
         && region.height == image.height();
-    let letterboxed = whole_image.then(|| trim_letterbox(image, region)).flatten();
+    let letterboxed = if whole_image {
+        trim_letterbox(image, region)
+    } else {
+        None
+    };
 
     let mut grids = Vec::new();
     if let Some((trimmed, framed_window)) = letterboxed {
@@ -154,12 +158,12 @@ pub(crate) fn candidates_in(image: &RgbaImage, region: PixelRect) -> Result<Vec<
 fn region_candidates(image: &RgbaImage, region: PixelRect, allow_canvas: bool) -> Vec<Grid> {
     let contrast = contrast_image_in(image, region);
     let local = PixelRect::new(0, 0, region.width, region.height);
-    let canvas = allow_canvas
-        .then(|| {
-            let luma = luma_image_in(image, region);
-            game_canvas(&luma, local)
-        })
-        .flatten();
+    let canvas = if allow_canvas {
+        let luma = luma_image_in(image, region);
+        game_canvas(&luma, local)
+    } else {
+        None
+    };
     let mut grids = fit_candidates(&contrast, local, canvas);
     for grid in &mut grids {
         grid.origin_x += region.x as f32;
@@ -345,7 +349,7 @@ fn fit_candidates(image: &GrayImage, region: PixelRect, canvas: Option<PixelRect
         let area = canvas.unwrap_or(region);
         for background in [modal_level(image, area), frame_level(image, area)] {
             if let Some(candidate) = content_grid(image, area, pitch, background)
-                && !contents.iter().any(|(grid, _)| *grid == candidate.0)
+                && !contents.iter().any(|(grid, _)| grid.same(candidate.0))
             {
                 contents.push(candidate);
             }
@@ -401,7 +405,7 @@ fn fit_candidates(image: &GrayImage, region: PixelRect, canvas: Option<PixelRect
 }
 
 fn push_candidate(candidates: &mut Vec<Grid>, grid: Grid) {
-    if !candidates.contains(&grid) {
+    if !candidates.iter().any(|existing| existing.same(grid)) {
         candidates.push(grid);
     }
 }

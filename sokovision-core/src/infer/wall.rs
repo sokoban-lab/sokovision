@@ -1,18 +1,30 @@
 //! Picking the wall and floor appearances.
 
+#[allow(unused_imports)]
+use creusot_std::logic::{Int, Seq};
+#[allow(unused_imports)]
+use creusot_std::prelude::{View, ensures, invariant, logic, pearlite, requires};
+
+#[cfg(not(creusot))]
 use super::cluster::Cluster;
+#[cfg(not(creusot))]
 use super::mean_distance;
+#[cfg(not(creusot))]
 use super::set::DisjointSet;
 
 /// Score above which an appearance looks like a wall on its own.
+#[cfg(not(creusot))]
 const WALL_SCORE: f32 = 0.20;
 /// Colour distance, brightness ignored, that still counts as one material.
+#[cfg(not(creusot))]
 const MATERIAL_DISTANCE: f32 = 0.08;
 /// Marker strength above which an appearance carries goal dots.
+#[cfg(not(creusot))]
 const MARKER: f32 = 0.15;
 
 /// Flags the appearances that are walls, and returns whether any wall-like
 /// structure was found.
+#[cfg(not(creusot))]
 pub(super) fn find(
     clusters: &[Cluster],
     valid: &[Vec<bool>],
@@ -77,6 +89,7 @@ pub(super) fn find(
 /// single appearance looks wall-like, group appearances by material colour
 /// (ignoring brightness) and keep the group whose union separates the inside
 /// from the outside.
+#[cfg(not(creusot))]
 fn material_group(
     clusters: &[Cluster],
     valid: &[Vec<bool>],
@@ -123,33 +136,108 @@ fn material_group(
         .map(|(group, _)| group)
 }
 
+/// Whether the grid of booleans has rows of equal length.
+#[logic(open)]
+pub fn rectangular(wall_at: Seq<Vec<bool>>) -> bool {
+    pearlite! {
+        forall<r, s>
+            0 <= r && r < wall_at.len() && 0 <= s && s < wall_at.len()
+            ==> wall_at[r]@.len() == wall_at[s]@.len()
+    }
+}
+
+/// Whether `(row, column)` is a wall cell; out-of-bounds cells are not walls.
+#[logic(open)]
+pub fn has_wall(wall_at: Seq<Vec<bool>>, row: Int, column: Int) -> bool {
+    pearlite! {
+        if 0 <= row && row < wall_at.len()
+            && 0 <= column && column < wall_at[row]@.len()
+        {
+            wall_at[row]@[column]
+        } else {
+            false
+        }
+    }
+}
+
+/// Whether a cell is a non-wall corner with two perpendicular wall neighbours.
+#[logic(open)]
+pub fn corner_at(wall_at: Seq<Vec<bool>>, row: Int, column: Int) -> bool {
+    pearlite! {
+        !has_wall(wall_at, row, column)
+        && ((has_wall(wall_at, row - 1, column) && has_wall(wall_at, row, column - 1))
+            || (has_wall(wall_at, row - 1, column) && has_wall(wall_at, row, column + 1))
+            || (has_wall(wall_at, row + 1, column) && has_wall(wall_at, row, column - 1))
+            || (has_wall(wall_at, row + 1, column) && has_wall(wall_at, row, column + 1)))
+    }
+}
+
+#[requires(rectangular(wall_at@))]
+#[ensures(result == has_wall(wall_at@, row@, column@))]
+fn wall_at_position(wall_at: &[Vec<bool>], row: isize, column: isize) -> bool {
+    if row < 0 || column < 0 {
+        return false;
+    }
+    let row = row as usize;
+    let column = column as usize;
+    if row >= wall_at.len() || column >= wall_at[row].len() {
+        false
+    } else {
+        wall_at[row][column]
+    }
+}
+
 /// Cells wedged into a corner of the walls: two perpendicular neighbours are
 /// walls, so a box standing there can never be pushed out again.
+#[requires(rectangular(wall_at@))]
+#[requires(wall_at@.len() <= isize::MAX@)]
+#[requires(forall<r> 0 <= r && r < wall_at@.len() ==> wall_at@[r]@.len() <= isize::MAX@)]
+#[ensures(result@.len() == wall_at@.len())]
+#[ensures(forall<r> 0 <= r && r < wall_at@.len()
+    ==> result@[r]@.len() == wall_at@[r]@.len())]
+#[ensures(forall<r, c>
+    0 <= r && r < wall_at@.len()
+    && 0 <= c && c < wall_at@[r]@.len()
+    ==> result@[r]@[c] == corner_at(wall_at@, r, c))]
 pub(super) fn corners(wall_at: &[Vec<bool>]) -> Vec<Vec<bool>> {
     let rows = wall_at.len();
     let columns = wall_at.first().map_or(0, Vec::len);
-    let wall = |row: isize, column: isize| {
-        (0..rows as isize).contains(&row)
-            && (0..columns as isize).contains(&column)
-            && wall_at[row as usize][column as usize]
-    };
-
-    let mut corners = vec![vec![false; columns]; rows];
-    for (row, corners_row) in corners.iter_mut().enumerate() {
-        for (column, corner) in corners_row.iter_mut().enumerate() {
+    let mut corners: Vec<Vec<bool>> = Vec::with_capacity(rows);
+    let mut row = 0usize;
+    #[invariant(row@ <= rows@)]
+    #[invariant(corners@.len() == row@)]
+    #[invariant(forall<r> 0 <= r && r < row@
+        ==> corners@[r]@.len() == columns@ && forall<c> 0 <= c && c < columns@
+            ==> corners@[r]@[c] == corner_at(wall_at@, r, c))]
+    while row < rows {
+        let mut corners_row = vec![false; columns];
+        let mut column = 0usize;
+        #[invariant(column@ <= columns@)]
+        #[invariant(corners_row@.len() == columns@)]
+        #[invariant(forall<c> 0 <= c && c < column@
+            ==> corners_row@[c] == corner_at(wall_at@, row@, c))]
+        while column < columns {
             if wall_at[row][column] {
-                continue;
+                corners_row[column] = false;
+            } else {
+                let (center_row, center_column) = (row as isize, column as isize);
+                let up = wall_at_position(wall_at, center_row - 1, center_column);
+                let down = wall_at_position(wall_at, center_row + 1, center_column);
+                let left = wall_at_position(wall_at, center_row, center_column - 1);
+                let right = wall_at_position(wall_at, center_row, center_column + 1);
+                corners_row[column] =
+                    (up && left) || (up && right) || (down && left) || (down && right);
             }
-            let (row, column) = (row as isize, column as isize);
-            let (up, down) = (wall(row - 1, column), wall(row + 1, column));
-            let (left, right) = (wall(row, column - 1), wall(row, column + 1));
-            *corner = (up && left) || (up && right) || (down && left) || (down && right);
+            column += 1;
         }
+        corners.push(corners_row);
+        row += 1;
     }
     corners
 }
 
 /// Colour with the brightness divided out, so two shades of one material match.
+#[cfg(not(creusot))]
 fn chromaticity(border: [f32; 3]) -> [f32; 3] {
     let luma = (border[0] + border[1] + border[2]) / 3.0;
     if luma < 0.05 {
@@ -163,6 +251,7 @@ fn chromaticity(border: [f32; 3]) -> [f32; 3] {
 /// flat skins let the floor reach the canvas border, so the most common
 /// interior tile can be a box rather than the floor. When that happens, use
 /// the goal markers' border colour to point back at the floor appearance.
+#[cfg(not(creusot))]
 pub(super) fn floor_reference(
     clusters: &[Cluster],
     is_wall: &[bool],
@@ -221,12 +310,14 @@ pub(super) fn floor_reference(
 
 /// Index of the largest cluster that satisfies `keep`, ties going to the
 /// earlier (and therefore more common) appearance.
+#[cfg(not(creusot))]
 fn largest(clusters: &[Cluster], keep: impl Fn(usize) -> bool) -> Option<usize> {
     (0..clusters.len())
         .filter(|&index| keep(index))
         .max_by_key(|&index| clusters[index].len())
 }
 
+#[cfg(not(creusot))]
 fn index_of_max(scores: &[f32]) -> usize {
     scores
         .iter()

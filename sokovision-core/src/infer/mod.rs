@@ -4,21 +4,28 @@
 //! and the rules of Sokoban (exactly one player, as many boxes as goals) decide
 //! what each appearance group means.
 
+#[cfg(not(creusot))]
 mod classify;
 mod cluster;
+#[cfg(not(creusot))]
 mod feature;
 mod set;
 mod solve;
 mod wall;
 
+#[cfg(not(creusot))]
 use image::RgbaImage;
 
+#[cfg(not(creusot))]
 use crate::{Grid, PixelRect, RecognizedCell, SkinLibrary, SkinMatch};
 
+#[cfg(not(creusot))]
 use self::cluster::Sample;
+#[cfg(not(creusot))]
 use self::feature::Feature;
 
 /// Result of reading every cell of a grid.
+#[cfg(not(creusot))]
 pub(crate) struct Inference {
     pub cells: Vec<Vec<RecognizedCell>>,
     pub warnings: Vec<String>,
@@ -30,6 +37,7 @@ pub(crate) struct Inference {
     pub incomplete_structure: bool,
 }
 
+#[cfg(not(creusot))]
 pub(crate) fn infer(image: &RgbaImage, grid: Grid, skins: Option<&SkinLibrary>) -> Inference {
     let (rows, columns) = (grid.rows as usize, grid.columns as usize);
     let mut cells = vec![vec![RecognizedCell::unknown(); columns]; rows];
@@ -126,17 +134,20 @@ pub(crate) fn infer(image: &RgbaImage, grid: Grid, skins: Option<&SkinLibrary>) 
 }
 
 /// Whether `rect` is large enough after border inset to yield a tile feature.
+#[cfg(not(creusot))]
 pub(crate) fn usable_tile(rect: PixelRect) -> bool {
     Feature::usable_size(rect.width, rect.height).is_some()
 }
 
 /// Normalised tile image and centre peak for `rect`, as stored in a learned skin.
+#[cfg(not(creusot))]
 pub(crate) fn tile_prototype_rect(image: &RgbaImage, rect: PixelRect) -> Option<(Vec<f32>, f32)> {
     Feature::extract_rect(image, rect).map(|feature| (feature.color, feature.peak))
 }
 
 /// Mean absolute channel difference of two colours, all channels weighted
 /// equally.
+#[cfg(not(creusot))]
 pub(super) fn mean_distance(left: [f32; 3], right: [f32; 3]) -> f32 {
     left.iter()
         .zip(right)
@@ -147,6 +158,7 @@ pub(super) fn mean_distance(left: [f32; 3], right: [f32; 3]) -> f32 {
 
 /// Mean absolute difference of two normalised tile images, bailing out as soon
 /// as the pair cannot be close enough to matter.
+#[cfg(not(creusot))]
 pub(super) fn color_distance(left: &[f32], right: &[f32]) -> f32 {
     let length = left.len().min(right.len());
     if length == 0 {

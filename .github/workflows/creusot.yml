@@ -1,0 +1,73 @@
+name: Creusot
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: creusot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Formal verification (Creusot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            opam libzmq3-dev libgmp-dev pkg-config curl git
+
+      - name: Clone Creusot v0.16.0
+        run: git clone --depth 1 --branch v0.16.0 https://github.com/creusot-rs/creusot.git "$RUNNER_TEMP/creusot"
+
+      - name: Install Creusot toolchain
+        working-directory: ${{ runner.temp }}/creusot
+        run: rustup toolchain install --default
+
+      - name: Restore Creusot cache
+        id: cache-creusot
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.opam
+            ~/.local/share/creusot
+            ~/.cargo/bin/cargo-creusot
+            ~/.config/creusot
+          key: creusot-v0.16.0-${{ runner.os }}
+
+      - name: Install Creusot and provers
+        if: steps.cache-creusot.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}/creusot
+        env:
+          CARGO_INCREMENTAL: "0"
+        run: |
+          # Upstream v0.16.0 pins why3 on gitlab.inria.fr; use the equivalent
+          # AdaCore GitHub mirror commit and skip the optional IDE package.
+          sed -i 's#git+https://gitlab.inria.fr/why3/why3.git#git+https://github.com/AdaCore/why3.git#g' creusot-deps.opam
+          opam init --bare --disable-sandboxing --no-setup --yes
+          opam --cli=2.1 var --global in-creusot-ci=true
+          ./INSTALL
+
+      - name: Add Creusot tools to PATH
+        run: echo "$HOME/.local/share/creusot/bin" >> "$GITHUB_PATH"
+
+      - name: Run Creusot verification
+        env:
+          CARGO_INCREMENTAL: "0"
+        run: |
+          cargo creusot version
+          cargo creusot --no-cache -j 2 -p sokovision-core -- --locked

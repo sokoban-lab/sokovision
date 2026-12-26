@@ -1,4 +1,5 @@
 use image::RgbaImage;
+#[allow(unused_imports)]
 use serde::{Deserialize, Serialize};
 
 use crate::infer;
@@ -20,14 +21,16 @@ pub struct RecognizeOptions {
 }
 
 /// A symbol a cell could have been, with a relative score.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct CellScore {
     pub cell: Cell,
     pub score: f32,
 }
 
 /// One cell of a recognized board.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct RecognizedCell {
     pub cell: Cell,
     pub confidence: f32,
@@ -50,17 +53,18 @@ impl RecognizedCell {
 }
 
 /// What [`recognize`] found.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
+#[cfg_attr(not(creusot), derive(PartialEq, Serialize, Deserialize))]
 pub struct RecognitionResult {
     pub grid: Grid,
     pub cells: Vec<Vec<RecognizedCell>>,
     pub warnings: Vec<String>,
     /// Remembered skin that explained this board, when one matched.
-    #[serde(default)]
+    #[cfg_attr(not(creusot), serde(default))]
     pub skin: Option<SkinMatch>,
     /// Whether the Sokoban constraints had to be relaxed to force a visual
     /// guess.
-    #[serde(default)]
+    #[cfg_attr(not(creusot), serde(default))]
     pub relaxed: bool,
 }
 
@@ -206,10 +210,14 @@ impl RecognitionResult {
                 })
             })
             .collect();
-        (!tiles.is_empty()).then(|| Skin {
-            name: name.into(),
-            tiles,
-        })
+        if tiles.is_empty() {
+            None
+        } else {
+            Some(Skin {
+                name: name.into(),
+                tiles,
+            })
+        }
     }
 }
 
